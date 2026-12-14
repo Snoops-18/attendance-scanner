@@ -1,336 +1,323 @@
 
-<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>QR Attendance Scanner</title>
+// ==========================================
+// CONFIGURATION
+// ==========================================
 
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+const SCRIPT_URL =
+  "https://script.google.com/macros/s/AKfycbwdqSpprcOKGzmJBFjJvJFku2PzHzdeeydA56OiP9ICNzMNMyzyL6lDq1rBCBNZW-1KUg/exec";
 
-  <style>
-    * {
-      box-sizing: border-box;
-    }
+let scanner = null;
+let isScanning = false;
+let isStarting = false;
+let isProcessing = false;
 
-    body {
-      font-family: Arial, sans-serif;
-      background: #f4f6f9;
-      margin: 0;
-      padding: 20px;
-    }
+let resetTimer = null;
+let requestTimer = null;
 
-    .container {
-      max-width: 480px;
-      margin: 30px auto;
-      background: white;
-      padding: 24px;
-      border-radius: 15px;
-      box-shadow: 0 3px 15px rgba(0,0,0,.08);
-      text-align: center;
-    }
+const AUTO_RESET_DELAY = 3000;
 
-    #reader {
-      width: 100%;
-      margin: 20px auto;
-    }
+const resultBox = document.getElementById("result");
+const startBtn = document.getElementById("startBtn");
+const resetBtn = document.getElementById("resetBtn");
 
-    #result {
-      padding: 15px;
-      border-radius: 8px;
-      background: #f1f3f5;
-      color: #333;
-      white-space: pre-line;
-      line-height: 1.6;
-      overflow-wrap: anywhere;
-    }
 
-    .success {
-      background: #d1fae5 !important;
-      color: #065f46 !important;
-    }
+// ==========================================
+// DISPLAY RESULT
+// ==========================================
 
-    .error {
-      background: #fee2e2 !important;
-      color: #991b1b !important;
-    }
+function showResult(message, type = "") {
+  resultBox.textContent = message;
+  resultBox.className = type;
+}
 
-    button {
-      width: 100%;
-      padding: 14px;
-      margin-top: 12px;
-      border: 0;
-      border-radius: 8px;
-      background: #1677d2;
-      color: white;
-      font-size: 16px;
-      cursor: pointer;
-    }
 
-    button:disabled {
-      opacity: .6;
-    }
-  </style>
-</head>
+// ==========================================
+// START CAMERA
+// ==========================================
 
-<body>
+async function startScanner() {
 
-<div class="container">
+  if (isScanning || isStarting || isProcessing) return;
 
-  <h2>Absensi Karyawan</h2>
-  <p>Arahkan kamera HP ke QR Code karyawan.</p>
+  isStarting = true;
+  startBtn.disabled = true;
+  resetBtn.disabled = true;
 
-  <div id="reader"></div>
-
-  <div id="result">Silakan mulai scanner.</div>
-
-  <button id="startBtn">Mulai Scan</button>
-  <button id="resetBtn" style="display:none">Scan Lagi</button>
-
-</div>
-
-<script>
-  // GANTI DENGAN URL WEB APP APPS SCRIPT ANDA.
-  const SCRIPT_URL =
-    "https://script.google.com/macros/s/AKfycbwdqSpprcOKGzmJBFjJvJFku2PzHzdeeydA56OiP9ICNzMNMyzyL6lDq1rBCBNZW-1KUg/exec";
-
-  let scanner = null;
-  let isScanning = false;
-  let isStarting = false;
-  let isProcessing = false;
-  let resetTimer = null;
-  let requestTimer = null;
-
-  const AUTO_RESET_DELAY = 3000;
-
-  const resultBox = document.getElementById("result");
-  const startBtn = document.getElementById("startBtn");
-  const resetBtn = document.getElementById("resetBtn");
-
-  function showResult(message, type = "") {
-    resultBox.textContent = message;
-    resultBox.className = type;
-  }
-
-  // START CAMERA
-  async function startScanner() {
-
-    if (isScanning || isStarting || isProcessing) return;
+  try {
 
     clearTimeout(resetTimer);
 
-    isStarting = true;
-    startBtn.disabled = true;
-
-    try {
-
-      if (!scanner) {
-        scanner = new Html5Qrcode("reader");
-      }
-
-      showResult("Mengaktifkan kamera...");
-
-      await scanner.start(
-        { facingMode: "environment" },
-        {
-          fps: 10,
-          qrbox: { width: 220, height: 220 }
-        },
-        onScanSuccess
-      );
-
-      isScanning = true;
-      startBtn.style.display = "none";
-      resetBtn.style.display = "none";
-
-      showResult("Kamera aktif. Silakan scan QR Code.");
-
-    } catch (error) {
-
-      console.error(error);
-
-      showResult(
-        "Kamera gagal dibuka. Periksa izin kamera browser.\n" +
-        error.message,
-        "error"
-      );
-
-      startBtn.style.display = "block";
-
-    } finally {
-
-      isStarting = false;
-      startBtn.disabled = false;
-
+    if (!scanner) {
+      scanner = new Html5Qrcode("reader");
     }
-  }
 
-  // STOP CAMERA
-  async function stopScanner() {
+    showResult("Mengaktifkan kamera...");
 
-    if (!scanner || !isScanning) return;
+    await scanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: { width: 220, height: 220 }
+      },
+      onScanSuccess
+    );
 
-    try {
-      await scanner.stop();
-    } finally {
-      isScanning = false;
-    }
-  }
+    isScanning = true;
 
-  // SEND BARCODE TO APPS SCRIPT USING JSONP
-  function sendAttendance(barcode) {
-
-    return new Promise(function(resolve, reject) {
-
-      const callbackName = "attendanceCallback";
-
-      const script = document.createElement("script");
-
-      let completed = false;
-
-      function cleanup() {
-        clearTimeout(requestTimer);
-        script.remove();
-        delete window[callbackName];
-      }
-
-      window[callbackName] = function(response) {
-
-        if (completed) return;
-
-        completed = true;
-        cleanup();
-        resolve(response);
-      };
-
-      script.onerror = function() {
-
-        if (completed) return;
-
-        completed = true;
-        cleanup();
-
-        reject(new Error("Tidak dapat menghubungi Google Apps Script."));
-      };
-
-      const params = new URLSearchParams({
-        action: "attendance",
-        barcode: barcode,
-        callback: callbackName,
-        requestTime: String(Date.now())
-      });
-
-      script.src = SCRIPT_URL + "?" + params.toString();
-
-      requestTimer = setTimeout(function() {
-
-        if (completed) return;
-
-        completed = true;
-        cleanup();
-
-        reject(new Error("Permintaan timeout. Periksa koneksi internet."));
-
-      }, 20000);
-
-      document.body.appendChild(script);
-    });
-  }
-
-  // PROCESS QR CODE
-  async function onScanSuccess(decodedText) {
-
-    if (!isScanning || isProcessing) return;
-
-    isProcessing = true;
-
-    try {
-
-      await stopScanner();
-
-      showResult("QR Code terbaca.\nMemproses absensi...");
-
-      const barcode = decodedText.trim();
-
-      const response = await sendAttendance(barcode);
-
-      if (response.success) {
-
-        showResult(
-          "BERHASIL!\n\n" +
-          response.status + "\n" +
-          "Kode: " + response.barcode + "\n" +
-          "Waktu: " + response.timestamp,
-          "success"
-        );
-
-      } else {
-
-        showResult(response.message, "error");
-
-      }
-
-    } catch (error) {
-
-      console.error(error);
-
-      showResult(
-        "Gagal mencatat absensi:\n" + error.message,
-        "error"
-      );
-
-    } finally {
-
-      scheduleNextScan();
-
-    }
-  }
-
-  // AUTOMATIC RESTART
-  function scheduleNextScan() {
-
-    resetBtn.style.display = "block";
-
-    clearTimeout(resetTimer);
-
-    resetTimer = setTimeout(async function() {
-
-      resetBtn.style.display = "none";
-      isProcessing = false;
-
-      await startScanner();
-
-    }, AUTO_RESET_DELAY);
-  }
-
-  // MANUAL RESTART
-  function resetScan() {
-
-    clearTimeout(resetTimer);
-
-    if (isScanning || isStarting || isProcessing) return;
-
+    startBtn.style.display = "none";
     resetBtn.style.display = "none";
+
+    showResult("Kamera aktif. Silakan scan QR Code.");
+
+  } catch (error) {
+
+    console.error("Scanner error:", error);
+
+    isScanning = false;
+
+    showResult(
+      "Kamera gagal dibuka. Periksa izin kamera browser.\n" +
+      (error.message || error),
+      "error"
+    );
+
+    startBtn.style.display = "block";
+    resetBtn.style.display = "none";
+
+  } finally {
+
+    isStarting = false;
+    startBtn.disabled = false;
+    resetBtn.disabled = false;
+
+  }
+}
+
+
+// ==========================================
+// STOP CAMERA
+// ==========================================
+
+async function stopScanner() {
+
+  if (!scanner || !isScanning) return;
+
+  try {
+
+    await scanner.stop();
+
+  } finally {
+
+    isScanning = false;
+
+  }
+}
+
+
+// ==========================================
+// SEND BARCODE TO APPS SCRIPT
+// ==========================================
+
+function sendAttendance(barcode) {
+
+  return new Promise(function(resolve, reject) {
+
+    const callbackName = "attendanceCallback";
+    const script = document.createElement("script");
+
+    let completed = false;
+    let localTimer = null;
+
+    function cleanup() {
+
+      clearTimeout(localTimer);
+
+      script.remove();
+
+      delete window[callbackName];
+    }
+
+    window[callbackName] = function(response) {
+
+      if (completed) return;
+
+      completed = true;
+
+      cleanup();
+
+      resolve(response);
+    };
+
+    script.onerror = function() {
+
+      if (completed) return;
+
+      completed = true;
+
+      cleanup();
+
+      reject(
+        new Error("Tidak dapat menghubungi Google Apps Script.")
+      );
+    };
+
+    const params = new URLSearchParams({
+      action: "attendance",
+      barcode: barcode,
+      callback: callbackName,
+      requestTime: String(Date.now())
+    });
+
+    script.src = SCRIPT_URL + "?" + params.toString();
+
+    localTimer = setTimeout(function() {
+
+      if (completed) return;
+
+      completed = true;
+
+      cleanup();
+
+      reject(
+        new Error("Permintaan timeout. Periksa koneksi internet.")
+      );
+
+    }, 20000);
+
+    document.body.appendChild(script);
+
+  });
+}
+
+
+// ==========================================
+// PROCESS QR CODE
+// ==========================================
+
+async function onScanSuccess(decodedText) {
+
+  if (!isScanning || isProcessing) return;
+
+  isProcessing = true;
+
+  try {
+
+    // Hentikan kamera sebelum memproses hasil scan.
+    await stopScanner();
+
+    showResult("QR Code terbaca.\nMemproses absensi...");
+
+    const barcode = decodedText.trim();
+
+    const response = await sendAttendance(barcode);
+
+    if (response.success) {
+
+      showResult(
+        "BERHASIL!\n\n" +
+        response.status + "\n" +
+        "Kode: " + response.barcode + "\n" +
+        "Waktu: " + response.timestamp,
+        "success"
+      );
+
+    } else {
+
+      showResult(
+        response.message || "Absensi tidak berhasil.",
+        "error"
+      );
+
+    }
+
+  } catch (error) {
+
+    console.error("Attendance error:", error);
+
+    showResult(
+      "Gagal mencatat absensi:\n" + error.message,
+      "error"
+    );
+
+  } finally {
+
+    scheduleNextScan();
+
+  }
+}
+
+
+// ==========================================
+// AUTOMATIC RESTART
+// ==========================================
+
+function scheduleNextScan() {
+
+  clearTimeout(resetTimer);
+
+  resetBtn.style.display = "block";
+  resetBtn.disabled = false;
+
+  resetBtn.textContent = "Scan Lagi";
+
+  resetTimer = setTimeout(async function() {
+
+    if (isStarting || isScanning) return;
+
     isProcessing = false;
 
-    startScanner();
+    resetBtn.style.display = "none";
+
+    await startScanner();
+
+  }, AUTO_RESET_DELAY);
+}
+
+
+// ==========================================
+// MANUAL RESTART
+// ==========================================
+
+async function resetScan() {
+
+  // Jangan batalkan timer sebelum memeriksa status kamera.
+  if (isScanning || isStarting) return;
+
+  clearTimeout(resetTimer);
+
+  // Lepaskan status pemrosesan agar scanner bisa dimulai kembali.
+  isProcessing = false;
+
+  resetBtn.style.display = "none";
+
+  await startScanner();
+}
+
+
+// ==========================================
+// BUTTON EVENTS
+// ==========================================
+
+startBtn.addEventListener("click", startScanner);
+
+resetBtn.addEventListener("click", resetScan);
+
+
+// ==========================================
+// PAGE CLEANUP
+// ==========================================
+
+window.addEventListener("pagehide", function() {
+
+  clearTimeout(resetTimer);
+  clearTimeout(requestTimer);
+
+  if (scanner && isScanning) {
+
+    scanner.stop().catch(function(error) {
+      console.error("Camera cleanup error:", error);
+    });
+
   }
 
-  startBtn.addEventListener("click", startScanner);
-  resetBtn.addEventListener("click", resetScan);
-
-  // CLEANUP
-  window.addEventListener("pagehide", function() {
-
-    clearTimeout(resetTimer);
-    clearTimeout(requestTimer);
-
-    if (scanner && isScanning) {
-      scanner.stop().catch(console.error);
-    }
-  });
-
-</script>
-
-</body>
-</html>
+});
